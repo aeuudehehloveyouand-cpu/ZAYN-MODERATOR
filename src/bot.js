@@ -1,6 +1,7 @@
+
 const { Telegraf } = require('telegraf');
 const config = require('./config');
-const { containsFamilyInsult } = require('./filters');
+const { checkMessage } = require('./filters');
 const { addWarning } = require('./moderation');
 
 if (!config.BOT_TOKEN) {
@@ -23,81 +24,102 @@ async function isAdmin(ctx, userId) {
 
 bot.start(ctx => {
   ctx.reply(
-    'Привет! Я ZAYN MODERATOR.\n\n' +
+    'Привет! Я NOVA MODERATOR.\n\n' +
     'Добавь меня в группу и выдай права администратора.\n' +
-    'Я помогаю следить за соблюдением правил.'
+    'Я автоматически слежу за соблюдением правил.'
   );
 });
 
 bot.command('rules', ctx => {
   ctx.reply(
-    '📜 Правила группы:\n' +
-    '1. Не оскорблять родственников.\n' +
-    '2. Не отправлять запрещённый контент 18+.\n' +
-    '3. Соблюдать уважение к участникам.'
+    '📜 Правила группы:\n\n' +
+    '1. Запрещены оскорбления родственников.\n' +
+    '2. Запрещён мат и оскорбления.\n' +
+    '3. Запрещены неприемлемые изображения и видео.\n' +
+    '4. Уважайте участников группы.\n\n' +
+    'Наказания: предупреждение → мут 10 минут → мут 1 час → бан.'
   );
 });
 
 bot.on('message', async ctx => {
-  if (!ctx.chat || ctx.chat.type === 'private') return;
+  if (!ctx.chat || !['group', 'supergroup'].includes(ctx.chat.type)) return;
 
   const user = ctx.from;
   if (!user || user.is_bot) return;
 
   if (await isAdmin(ctx, user.id)) return;
 
-  const text = ctx.message.text || ctx.message.caption || '';
+  const message = ctx.message;
+  const text = message.text || message.caption || '';
 
-  if (containsFamilyInsult(text)) {
+  const result = checkMessage(text);
+
+  if (result.violation) {
     try {
       await ctx.deleteMessage();
     } catch (error) {
       console.error('Не удалось удалить сообщение:', error.message);
+      return;
     }
 
-    const count = addWarning(ctx.chat.id, user.id);
+    const penalty = addWarning(user.id);
 
-    await ctx.reply(
-      `⚠️ ${user.first_name}, сообщение нарушает правила.\n` +
-      `Предупреждение: ${count}/3`
-    );
+    if (penalty.action === 'warn') {
+      await ctx.reply(
+        `⚠️ ${user.first_name}, нарушение: ${result.reason}.\n` +
+        'Это первое предупреждение.'
+      );
+    }
 
-    if (count >= 3) {
+    if (penalty.action === 'mute') {
       try {
         await ctx.telegram.restrictChatMember(
           ctx.chat.id,
           user.id,
           {
-            permissions: {
-              can_send_messages: false
-            },
-            until_date: Math.floor(Date.now() / 1000) + 600
+            permissions: { can_send_messages: false },
+            until_date: Math.floor(Date.now() / 1000) + penalty.seconds
           }
         );
 
-        await ctx.reply('🔇 Пользователь временно ограничен на 10 минут.');
+        await ctx.reply(
+          `🔇 ${user.first_name}: ${penalty.message}`
+        );
       } catch (error) {
-        console.error('Ошибка ограничения:', error.message);
+        console.error('Ошибка мута:', error.message);
       }
     }
+
+    if (penalty.action === 'ban') {
+      try {
+        await ctx.telegram.banChatMember(ctx.chat.id, user.id);
+        await ctx.reply(
+          `⛔ ${user.first_name}: ${penalty.message}`
+        );
+      } catch (error) {
+        console.error('Ошибка бана:', error.message);
+      }
+    }
+
+    return;
   }
 
   const hasMedia = Boolean(
-    ctx.message.photo ||
-    ctx.message.video ||
-    ctx.message.animation ||
-    ctx.message.document
+    message.photo ||
+    message.video ||
+    message.animation ||
+    message.document
   );
 
   if (hasMedia) {
     await ctx.reply(
-      '🔎 Медиа отправлено на проверку администраторам.'
+      '🔎 Медиа отправлено администраторам на проверку.'
     );
   }
 });
 
 bot.launch()
-  .then(() => console.log('ZAYN MODERATOR запущен'))
+  .then(() => console.log('NOVA MODERATOR запущен'))
   .catch(error => console.error('Ошибка запуска:', error));
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
