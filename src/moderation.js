@@ -1,23 +1,60 @@
+
 const warnings = new Map();
 
-function addWarning(chatId, userId) {
-  const key = `${chatId}:${userId}`;
-  const count = (warnings.get(key) || 0) + 1;
+const PENALTIES = {
+  2: 10 * 60,
+  3: 60 * 60
+};
 
-  warnings.set(key, count);
-  return count;
+function getWarnings(userId) {
+  return warnings.get(String(userId)) || 0;
 }
 
-function getWarnings(chatId, userId) {
-  return warnings.get(`${chatId}:${userId}`) || 0;
+function addWarning(userId) {
+  const id = String(userId);
+  const count = getWarnings(id) + 1;
+
+  warnings.set(id, count);
+
+  if (count === 1) {
+    return {
+      count,
+      action: 'warn',
+      message: 'Первое нарушение: предупреждение.'
+    };
+  }
+
+  if (count === 2) {
+    return {
+      count,
+      action: 'mute',
+      seconds: PENALTIES[2],
+      message: 'Второе нарушение: мут на 10 минут.'
+    };
+  }
+
+  if (count === 3) {
+    return {
+      count,
+      action: 'mute',
+      seconds: PENALTIES[3],
+      message: 'Третье нарушение: мут на 1 час.'
+    };
+  }
+
+  return {
+    count,
+    action: 'ban',
+    message: 'Четвёртое нарушение: автоматический бан.'
+  };
 }
 
-function clearWarnings(chatId, userId) {
-  warnings.delete(`${chatId}:${userId}`);
+function resetWarnings(userId) {
+  warnings.delete(String(userId));
 }
 
 module.exports = {
-  addWarning,
   getWarnings,
-  clearWarnings
+  addWarning,
+  resetWarnings
 };
